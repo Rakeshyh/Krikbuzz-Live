@@ -6,3 +6,18 @@ __pycache__/
 .env
 data/
 .DS_Store
+
+# Keep credentials, local settings and release archives out of the repository.
+.env.*
+!.env.example
+*.env
+*.key
+*.pem
+*.pfx
+*.p12
+*.bundle
+*.zip
+.venv*/
+venv/
+.vscode/
+*.log

@@ -2,9 +2,26 @@
 
 A mobile-first match centre for a simulated India vs Australia T20. The Python server owns the score, one SQLite database, every prediction and every broadcast. Open the same address in two tabs to watch the same match.
 
+## Feature status
+
+[Architecture and data model](ARCHITECTURE.md) · [Environment example](.env.example) · [Deployment](DEPLOY.md) · [Test log](TEST_RESULTS.txt)
+
+| Area | Implementation and verification |
+| --- | --- |
+| Auth and roles | Fan registration, revocable bearer sessions and admin-only simulation. Both roles tested locally |
+| Live scoring | Simulated T20 delivery every 2.5 seconds with illegal deliveries, strike changes, innings transitions and a continuous sequence |
+| WebSockets | 50 local clients received all 500 test messages in order. Max local delay 5.9 ms. Three missed balls replayed before live delivery resumed |
+| Predictions | Unique picks, window locking, 10/3/0 scoring and live rankings. Duplicate submissions tested |
+| Chat | Per-user sliding window and abuse rejection. Configured LLM moderation fails closed if no decision is available |
+| AI | Commentary, question classification, moderation and three highlights implemented. Provider tests use a controlled HTTP endpoint in CI. Verify the live model separately |
+| UI and offline | Responsive scorecard, keyboard controls, loading and reconnect states. Offline refresh tested in Chrome |
+| Optional features | Two-hub catch-up tested without Redis. Live Redis deployment still needs verification. Voice depends on browser support. Wicket alerts require a connected browser tab |
+
+The [test log](TEST_RESULTS.txt) reports local measurements. A hosted deployment should be measured separately.
+
 ## Run on Windows
 
-Install [Python 3.12](https://www.python.org/downloads/) with the Windows launcher. Extract the entire ZIP. Double-click **START_WINDOWS.cmd** inside the project and open [the match](http://127.0.0.1:8000). The first run needs an internet connection for pip. Keep the terminal open. Ctrl+C stops the server.
+Install [Python 3.12](https://www.python.org/downloads/) with the Windows launcher. Clone the repository or extract a source archive. Double-click **START_WINDOWS.cmd** inside the project and open [the match](http://127.0.0.1:8000). The first run needs an internet connection for pip. Keep the terminal open. Ctrl+C stops the server.
 
 The equivalent PowerShell commands from the project directory are below. They avoid PowerShell activation policy issues.
 
@@ -25,6 +42,42 @@ python3 -m venv .venv
 No Node installation is required. The browser uses plain JavaScript and native WebSockets. The optional package.json only provides a preview command. The server creates data/krikbuzz.db automatically. On a new database it seeds 173 simulated deliveries to open during a chase. Set SEED=0 before the first start for a fresh toss-free game. Australia always bats first.
 
 **A plain start uses local rules. Enable a real model before evaluation.** The demo still works without credentials. Local commentary, stat lookup, abuse filters and summaries are labelled separately. See [deployment and AI setup](DEPLOY.md) for local Ollama, Gemini, Docker, Redis and public hosting.
+
+## Test logins
+
+The public scoreboard and question box work before login. On a hosted instance, select **Sign in** and then **Create an account** to register a new fan with a unique address. This keeps reviewers’ picks separate. Only an operator can provision a hosted admin.
+
+For an isolated review of both roles, run the following command after installing dependencies.
+
+```powershell
+.\.venv\Scripts\python.exe review_demo.py
+```
+
+Open [the isolated review match](http://127.0.0.1:8010) and choose **Sign in**. The command prints two newly generated passwords in the local terminal. Use different browser windows for the two roles.
+
+| Role | Test login | Password | Verification |
+| --- | --- | --- | --- |
+| Fan | fan@example.test | Generated at startup | Submit a prediction and confirm simulation returns 403 |
+| Admin | admin@example.test | Generated at startup | Log in through the API and confirm simulation returns 200 |
+
+This review server binds only to loopback, uses an in-memory database and runs in local rules mode. Stop with Ctrl+C to discard its accounts. It leaves the normal server on port 8000, the saved match and real credentials untouched. [The role test](tests/test_review.py) checks both logins, both authorization decisions and password invalidation after restart.
+
+## Environment and live AI
+
+Use [.env.example](.env.example) as a template for Docker Compose. Native Python reads environment variables from the launching terminal. Restart the server in the configured terminal after changing them. The regular demo works without a key. A live AI demonstration needs an enabled provider.
+
+| Variable | Default and purpose |
+| --- | --- |
+| AI_MODEL, AI_KEY | Empty. Supply a model ID and provider key privately. Run verify_ai.py first |
+| AI_URL | Gemini OpenAI-compatible chat endpoint. Override with a trusted full completions URL for a different provider |
+| AI_TIMEOUT | Four seconds for regular calls. Background innings recaps have a separate 12-second timeout |
+| ADMIN_EMAIL, ADMIN_PASSWORD | Empty. Set both for initial server-side provisioning. Password must have at least 12 characters |
+| DB_PATH | data/krikbuzz.db for native Python. The Docker deployment writes under /data/krikbuzz |
+| SIMULATOR, BALL_INTERVAL, SEED | Defaults are 1, 2.5 and 1. Disable simulation on secondary instances only |
+| REDIS_URL | Optional broker for two instances sharing one local volume |
+| HOST, PORT | Default to 0.0.0.0 and 8000. Use --host 127.0.0.1 for local-only work |
+
+See [the provider setup](DEPLOY.md) for secure PowerShell prompts, the local model option and the public test command. At the default cadence, an enabled model can receive approximately 34,560 commentary requests per day in addition to moderation, Q&A and recaps. Verify quota and costs before continuous operation.
 
 ## Verify
 
@@ -82,21 +135,21 @@ Error responses use an error string. Invalid fields return 400, expired or missi
 | server.py | HTTP, auth, timer, asynchronous model calls and lifecycle |
 | intelligence.py | Moderation, constrained commentary, recap selection and trusted answer rendering |
 | static/ | Responsive app, self-hosted fonts, PWA manifest and service worker |
-| tests/test_app.py | Deterministic scoring, HTTP, real sockets, mock AI and two-hub tests |
+| tests/ | Scoring, HTTP, real sockets, mock AI, two-hub recovery and reviewer role checks |
+| review_demo.py | Disposable local test logins on port 8010 |
 | verify_live.py and verify_ai.py | Repeatable performance and live provider checks |
 
-## Decisions worth defending
+## AI usage log
 
-**Recovery.** The simulator commits a ball, a scorecard snapshot, any points and an event in one transaction. A socket joins its bounded queue before the server reads the latest committed sequence H. A single sender replays (since, H] in ascending pages, then drains queued live events. It ignores duplicates and fetches missing ranges. The browser advances its cursor only for contiguous balls. Slow consumers are disconnected at 256 queued events and can reconnect with their cursor. Sequence numbers persist across games and restarts. A WS replay returns every ball. The UI retains a rolling 360-ball view for the current game.
+| Date | Tool and task | Scope and checks |
+| --- | --- | --- |
+| 22 Dec 2026 | ChatGPT / Codex, initial implementation | Generated the initial full-stack application, simulator, persistence, realtime hub, language integration, responsive client, deployment configuration and automated tests from the challenge brief. Local API and socket tests exercised the generated code |
+| 22 Dec 2026 | Image generation and visual review | Generated the stadium background. Checked the dashboard in a desktop browser and at three phone widths. Tested a refresh with the server stopped |
+| 22 Dec 2026 | Gemini API, local verification | The initial provider run passed five of six checks. The highlights request timed out. The follow-up change gives recaps 12 seconds and validates a fenced JSON response. A controlled delayed HTTP test passed. A post-fix live-provider result is not included in the test log |
+| 22 Dec 2026 | ChatGPT / Codex, review preparation | Prepared the architecture notes, generated disposable local review accounts, added role isolation tests and reran the local verification suite |
 
-**Scoring.** Six legal balls complete an over. A wide or no-ball adds one extra and does not advance the over. The simulator models bowled wickets, no bat runs on no-balls and no run-outs, byes or rain adjustments. A no-ball activates a free hit. Strike changes on odd runs and at over completion. Overs are display notation. Run rate equals six times runs divided by legal deliveries.
+**Runtime use.** The configured model receives delivery facts, submitted questions or moderated chat text according to the task. Local code computes the statistics and validates model output. The provider cannot write the database directly. No API key is needed for the deterministic test suite. The [architecture document](ARCHITECTURE.md) describes exactly which data is used and what happens when a call fails.
 
-**Prediction fairness.** Query nextPrediction at submission time. Use bucket strings 0-5, 6-10 or 11+. The first delivery locks the over even if illegal. A write transaction serializes the window check with the ball writer. A unique key across match, game, innings, over and user closes the concurrent-request race. Completed overs award 10 for an exact range, 3 for a neighbouring range and 0 otherwise. Predictions on incomplete or unplayed overs are void. Scores accumulate across demo games. Ties sort by exact hits, then name and ID.
+## Credits and limits
 
-**AI boundaries.** Model I/O happens after ball fan-out. A deterministic line is immediately available. The model composes a result-specific sentence and optional score suffix from verified choices. The server accepts exact allowed output, stores it and emits a commentary patch keyed by seq. The seed history uses local lines. The model can classify a question into a known intent. Only local scorecard computations supply names and numbers. Unsupported questions get a refusal. This limits expressiveness and leaves intent-classification errors possible. Three recap highlights are selected from verified facts. Chat runs an abuse filter, then model moderation when configured. A second rate check inside the transaction prevents simultaneous approvals bypassing the rolling limit.
-
-**Scaling.** One simulator and a local disk suit this demo. At 100,000 clients, budget file descriptors, memory, event-loop fan-out and bandwidth first. A 1 KB broadcast sent 100,000 times every 2.5 seconds is about 40 MB/s before TLS, full snapshots or chat. Move to small score deltas, many socket workers, an elected sequencer per match, partitioned durable storage and Redis wake-ups. Use shared quotas, bounded queues, replay pages, reconnect jitter and cached leaderboard reads. Measure p95 and p99 lag, dropped sockets, queue depth, replay volume, disk use and provider failures. A 50-client result cannot establish 100,000-client capacity.
-
-**Operational limits.** SQLite writes are synchronous and single-writer. Full snapshots are convenient for this demo and expensive at scale. Historical balls grow indefinitely, so provision storage, backup and partition before long-term operation. Request throttles for sign-in and questions are process-local and use the peer address. Behind a proxy, enforce trusted rate limits at the edge. Model availability, browser speech support and device notification permissions vary.
-
-The demo uses fictional play with real player names. It does not report a real fixture. Stadium art was generated for this project. Inter is redistributed under the SIL Open Font License in static/OFL.txt.
+This simulated fixture uses real player names and fictional play. The stadium artwork was generated for this project. Inter is redistributed under the [SIL Open Font License](static/OFL.txt). See [architecture and trade-offs](ARCHITECTURE.md) for the scope of the scoring rules, single-host storage, recovery and capacity assumptions.

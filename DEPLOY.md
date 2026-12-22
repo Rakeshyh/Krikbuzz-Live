@@ -41,7 +41,7 @@ Stop the server with Ctrl+C, then close that PowerShell window to discard its en
 
 **Usage matters.** A 2.5-second simulator attempts about 24 commentary calls per minute or 34,560 per full day, plus chat, Q&A and recaps. Review provider limits and set a spending cap before leaving the server running. A configured hosted provider receives delivery fields, question text, and chat text for moderation. Keep email, password and bearer tokens out of chat.
 
-**Confirm AI is active.** Run verify_ai.py. It uses synthetic input to test commentary, intent classification, refusal, both moderation outcomes and three highlights. In the browser, wait for a new delivery with the AI marker. Check GET /api/matches/demo/balls?since=0 for a recent ball with source=model. The first source=local line is expected while inference is pending. Authentication, quota or format failures can leave the local line in place. Model-enabled chat returns 503 on moderation failure. Do not claim live AI on a rules-only run.
+**Confirm AI is active.** Run verify_ai.py. It uses synthetic input to test commentary, intent classification, refusal, both moderation outcomes and three highlights. In the browser, wait for a new delivery with the AI marker. Check the last few entries of the balls array in GET /api/matches/demo/state for source=model. Avoid downloading the full replay history on a long-running server. The first source=local line is expected while inference is pending. Authentication, quota or format failures can leave the local line in place. Model-enabled chat returns 503 on moderation failure. Do not claim live AI on a rules-only run.
 
 ## 2. Set up an admin only if needed
 
@@ -51,20 +51,20 @@ Use normal login, then send the admin token to POST /api/matches/demo/simulate t
 
 ## 3. Prepare a repository
 
-The ZIP contains a working source folder and a separate Git bundle with the build history. From the directory containing krikbuzz.bundle, restore that history with the command below. Work in the resulting folder if you want the Git history. You can also run directly from the extracted source.
+If you already cloned the GitHub project, skip this section. To restore the supplied Git bundle, extract the package and open PowerShell in the folder containing krikbuzz.bundle. The clone creates a separate working tree with the original commit dates. Keep the existing VS Code folder until you have compared any local edits.
 
 ```powershell
 git clone krikbuzz.bundle krikbuzz-repo
 cd krikbuzz-repo
-git remote remove origin
 git log --oneline
+git status --short --branch
 ```
 
 Review the code and make your own changes. Follow the employer’s rules on AI assistance. Create an empty repository in your chosen Git host. Use the HTTPS URL of your own repository when prompted.
 
 ```powershell
 $remote = Read-Host 'Your empty repository HTTPS URL'
-git remote add origin $remote
+git remote set-url origin $remote
 git push -u origin main
 ```
 
@@ -78,6 +78,12 @@ One option is [Render Web Services](https://render.com/docs/web-services), which
 4. Deploy and check the generated HTTPS URL from an incognito window. The same origin serves /, /api and /ws. Verify that your reverse proxy supports WebSocket upgrades. Redeploy once and confirm that seq continues and your previous login works.
 5. If using another host, choose an always-on Docker web service with an attached writable volume and WSS. The app reads PORT and binds to all interfaces in the container. A sleeping service may fail the live test.
 
+### Keeping the demo healthy through 31 January 2027
+
+Keep the service running continuously and confirm that the account and project will remain active. Set alerts for downtime, disk usage and API quota. A successful health check establishes HTTP reachability only. To check the simulator as well, read /api/matches twice at least five seconds apart and confirm that matches[0].seq increases.
+
+At a 2.5-second cadence, the simulator writes about 34,560 deliveries per day. A local 18,000-delivery SQLite sample projected roughly 672 MiB for 41 days of ball and event data with commentary patches. This estimate excludes chat, additional users, prediction volume, WAL overhead and backups. Check actual usage regularly and increase disk capacity before it fills. Keep an external backup and test its recovery. At the same cadence a hosted model may receive about 1.42 million commentary requests over 41 days. Verify the provider quota and budget before enabling continuous AI.
+
 ## 5. Verify the actual public URL
 
 From the extracted project with Python dependencies installed, enter your full public HTTPS base URL. Only test a deployment you control. Keep the client and server clocks synchronized.
@@ -89,7 +95,7 @@ Invoke-RestMethod "$site/api/matches"
 .\.venv\Scripts\python.exe verify_live.py $site --clients 50 --balls 10
 ```
 
-Check 500 consecutive messages, no missed deliveries, a sub-second maximum and three or more replayed balls before live traffic. A test on localhost only measures local performance. Also verify sign-up, locking, 422 abuse, leaderboard updates, model-backed answers and reload recovery on the public site.
+Check 500 ordered messages across 50 clients, no missed deliveries, a sub-second maximum and three or more replayed balls before live traffic. A test on localhost only measures local performance. Also verify sign-up, locking, 422 abuse, leaderboard updates, model-backed answers and reload recovery on the public site.
 
 ## Optional two-instance Redis demo
 
