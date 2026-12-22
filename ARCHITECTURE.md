@@ -96,6 +96,12 @@ The chat handler checks the previous ten seconds, performs moderation outside a 
 
 An answer records the sequence of its snapshot. Top scorer compares all batting records with balls faced across the innings played, including dismissed players and ties. Model text never supplies a numerical statistic. This leaves a possible intent-classification error. A question about weather, another match or a future winner cannot be answered from the ball log. Background summaries have a separate 12-second timeout. The other model requests default to four seconds.
 
+### Free Gemini quota
+
+The server reserves attempts before sending requests. A short SQLite transaction prunes records older than 24 hours, checks rolling limits and inserts an entry in `ai_calls`. Only a timestamp and task type are stored. Concurrent workers sharing this local file see the same budget. A 429 or an authorization failure pauses new provider calls for 65 seconds on that worker.
+
+The `ai_phrases` table keeps an approved phrase index for each outcome, innings and phase (overs 1–6, 7–15 or 16–20). The index selects a line and optional suffix rendered from the new delivery. Cached patches carry `source=model_cache` on both the live stream and replay. This avoids stale names or scores. Fresh calls have priority only on cache misses. See the [limits and fallback behavior](README.md#gemini-free-profile).
+
 ## Trade-offs and growth
 
 | Decision | Benefit for the demo | Limit and next step |
