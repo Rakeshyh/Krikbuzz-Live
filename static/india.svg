@@ -1,0 +1,6 @@
+<svg viewBox="0 0 90 60" xmlns="http://www.w3.org/2000/svg">
+<path fill="#fff" d="M0 0h90v60H0z"/><path fill="#ff922b" d="M0 0h90v20H0z"/><path fill="#079440" d="M0 40h90v20H0z"/>
+<g stroke="#092287" fill="none" transform="translate(45,30)">
+<circle r="8.5" stroke-width="1.15"/><circle r="1.65" fill="#092287"/>
+<path id="a" d="M0-8V8M-8 0H8M-5.65-5.65 5.65 5.65M-5.65 5.65 5.65-5.65" stroke-width=".65"/>
+<use href="#a" transform="rotate(15)"/><use href="#a" transform="rotate(30)"/></g></svg>
