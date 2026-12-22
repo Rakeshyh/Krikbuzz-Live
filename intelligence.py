@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import unicodedata
 
 from aiohttp import ClientError, ClientTimeout
@@ -109,14 +110,74 @@ RULES = [
 ]
 
 
+class FreeQuota:
+    """Bound attempts across restarts using the same SQLite store as the match."""
+
+    DAILY = {"Commentary": 60, "Innings summary": 80, "Match question": 100, "Chat moderation": 200}
+
+    def __init__(self, store):
+        self.store = store
+        store.sql("CREATE TABLE IF NOT EXISTS ai_calls(at REAL NOT NULL, task TEXT NOT NULL)")
+        store.sql("""CREATE TABLE IF NOT EXISTS ai_phrases(
+            context TEXT PRIMARY KEY, choice INTEGER NOT NULL, saved REAL NOT NULL)""")
+
+    def reserve(self, task):
+        # A single transaction also covers simultaneous requests from another worker.
+        if task not in self.DAILY:
+            return False
+        now = time.time()
+        with self.store.tx():
+            self.store.sql("DELETE FROM ai_calls WHERE at <= ?", (now - 86400,))
+            day, minute, background, latest = self.store.one("""
+                SELECT count(*) FILTER (WHERE task=?),
+                       count(*) FILTER (WHERE at>?),
+                       count(*) FILTER (WHERE at>? AND task IN ('Commentary','Innings summary')),
+                       max(at) FILTER (WHERE task=?)
+                FROM ai_calls""", (task, now-60, now-60, task))
+            if day >= self.DAILY[task] or minute >= 12:
+                return False
+            if task in ("Commentary", "Innings summary") and background >= 4:
+                return False
+            if task == "Innings summary" and latest is not None and now-latest < 1080:
+                return False
+            self.store.sql("INSERT INTO ai_calls(at,task) VALUES(?,?)", (now,task))
+            return True
+
+    @staticmethod
+    def context(ball):
+        phase = "powerplay" if ball["over"] <= 6 else "middle" if ball["over"] <= 15 else "death"
+        return f"{ball['innings']}-{phase}-{ball['outcome']}"
+
+    def choice(self, ball):
+        row = self.store.one("SELECT choice FROM ai_phrases WHERE context=? AND saved>?",
+                             (self.context(ball), time.time()-86400))
+        return row[0] if row else None
+
+    def remember(self, ball, choice):
+        # Persist only an index into the approved grammar. Never reuse a name or a stat.
+        self.store.sql("INSERT OR REPLACE INTO ai_phrases VALUES(?,?,?)",
+                       (self.context(ball), choice, time.time()))
+
+
+def commentary_options(ball):
+    lines = [s.format(**ball) for s in LINES[ball["outcome"]]]
+    endings = ["", f" {ball['team']} {ball['total']}/{ball['wickets']}.",
+               f" {ball['overRuns']} in the over so far."]
+    return lines, endings, [line + end for line in lines for end in endings]
+
+
 class Intelligence:
-    def __init__(self, session, config):
+    def __init__(self, session, config, store=None):
         self.http = session
         self.url = config.get("AI_URL") or "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
         self.timeout = max(1, min(12, float(config.get("AI_TIMEOUT", "4"))))
         self.key = config.get("AI_KEY", "")
         self.model = config.get("AI_MODEL", "")
         self.enabled = bool(self.model and (self.key or config.get("AI_URL")))
+        profile = config.get("AI_PROFILE") or ("standard" if config.get("AI_URL") else "gemini-free")
+        self.quota = FreeQuota(store) if self.enabled and store is not None and profile == "gemini-free" else None
+        self.pending = set()
+        self.cooldown = 0
         self.limit = asyncio.Semaphore(6)
         self.last = "waiting" if self.enabled else "local"
 
@@ -131,6 +192,10 @@ class Intelligence:
         try:
             async with asyncio.timeout(deadline):
                 async with self.limit:
+                    if self.quota and (time.monotonic() < self.cooldown or not self.quota.reserve(operation)):
+                        if operation in ("Chat moderation", "Match question"):
+                            self.last = "unavailable"
+                        return ""
                     async with self.http.post(self.url, json=body, headers=headers,
                                               timeout=ClientTimeout(total=deadline)) as r:
                         r.raise_for_status()
@@ -144,21 +209,43 @@ class Intelligence:
                 logging.warning("%s timed out after %g seconds.", operation, deadline)
             else:
                 status = getattr(exc, "status", None)
+                if self.quota and status in (401, 403, 429):
+                    self.cooldown = time.monotonic() + 65
                 logging.warning("%s failed (%s).", operation,
                                 f"HTTP {status}" if status else type(exc).__name__)
             return ""
 
+    def cached_commentary(self, ball):
+        if self.quota is None:
+            return None
+        choice = self.quota.choice(ball)
+        if choice is None:
+            return None
+        options = commentary_options(ball)[2]
+        return options[choice] if 0 <= choice < len(options) else None
+
     async def commentary(self, ball):
-        # Constrained generation. The LLM writes a line using a result-specific grammar.
-        lines = [s.format(**ball) for s in LINES[ball["outcome"]]]
-        endings = ["", f" {ball['team']} {ball['total']}/{ball['wickets']}.",
-                   f" {ball['overRuns']} in the over so far."]
-        choices = [a + b for a in lines for b in endings]
-        value = await self.complete("Write one short cricket commentary line using only the provided delivery. "
-                                    "Return exactly one supplied sentence, optionally followed by one supplied suffix. No other words.",
-                                    {"delivery": {k: ball[k] for k in ("batter", "bowler", "outcome", "runs", "wicket", "overRuns", "total", "wickets", "team")},
-                                     "sentences": lines, "suffixes": endings}, operation="Commentary")
-        return value if value in choices else None
+        lines, endings, choices = commentary_options(ball)
+        context = self.quota.context(ball) if self.quota else None
+        if context and context in self.pending:
+            return None
+        if context:
+            self.pending.add(context)
+        try:
+            value = await self.complete(
+                "Write one short cricket commentary line using only the provided delivery. "
+                "Return exactly one supplied sentence, optionally followed by one supplied suffix. No other words.",
+                {"delivery": {k: ball[k] for k in ("batter", "bowler", "outcome", "runs", "wicket",
+                                                  "overRuns", "total", "wickets", "team", "innings", "over")},
+                 "sentences": lines, "suffixes": endings}, operation="Commentary")
+            if value not in choices:
+                return None
+            if self.quota:
+                self.quota.remember(ball, choices.index(value))
+            return value
+        finally:
+            if context:
+                self.pending.discard(context)
 
     async def summary(self, card):
         choices = highlights(card)
