@@ -1,0 +1,30 @@
+Local verification, 22 December 2026
+Python 3.12, aiohttp 3.14.5, Linux, one host, local SQLite WAL.
+No external model calls or hosted link were used for these measurements.
+
+test_competing_predictions_and_live_points (test_app.Contract.test_competing_predictions_and_live_points) ... ok
+test_grounded_answer_refusal_and_invalid_model_output (test_app.Contract.test_grounded_answer_refusal_and_invalid_model_output) ... ok
+test_incomplete_over_void (test_app.Contract.test_incomplete_over_void) ... ok
+test_model_http_and_nonblocking_ball (test_app.Contract.test_model_http_and_nonblocking_ball) ... ok
+test_moderation_chat_and_rolling_limit (test_app.Contract.test_moderation_chat_and_rolling_limit) ... ok
+test_replay_race_and_large_http (test_app.Contract.test_replay_race_and_large_http) ... ok
+test_roles_and_login (test_app.Contract.test_roles_and_login) ... ok
+test_model_timeout_and_unsafe_text_fail_closed (test_app.Grounding.test_model_timeout_and_unsafe_text_fail_closed) ... ok
+test_unavailable_data_never_becomes_match_total (test_app.Grounding.test_unavailable_data_never_becomes_match_total) ... ok
+test_two_hubs_catch_up_without_broker (test_app.ReplicaRecovery.test_two_hubs_catch_up_without_broker) ... ok
+test_all_out_and_chase (test_app.Scoring.test_all_out_and_chase) ... ok
+test_boundaries_and_points (test_app.Scoring.test_boundaries_and_points) ... ok
+test_complete_game_and_continuous_sequence (test_app.Scoring.test_complete_game_and_continuous_sequence) ... ok
+test_extra_lock_and_free_hit (test_app.Scoring.test_extra_lock_and_free_hit) ... ok
+test_restart_and_event_visibility (test_app.Scoring.test_restart_and_event_visibility) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 5.210s
+
+OK
+
+python verify_live.py --balls 10
+50 sockets x 10 balls = 500 ordered messages, seq 174–183.
+Clock-based latency p95 3.9 ms, max 5.4 ms.
+Max ball interval 2504 ms.
+Disconnect: 3 missed, replay matched HTTP, then live seq 187.

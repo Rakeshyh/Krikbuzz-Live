@@ -3,6 +3,8 @@ import argparse
 import asyncio
 import math
 import time
+import tempfile
+from pathlib import Path
 
 import aiohttp
 from aiohttp.test_utils import TestServer
@@ -68,8 +70,10 @@ async def run(args):
         await verify(args.url, args.clients, args.balls)
     else:
         from server import create_app
-        async with TestServer(create_app({"DB_PATH":":memory:"}), host="127.0.0.1") as server:
-            await verify(str(server.make_url("/")), args.clients, args.balls)
+        with tempfile.TemporaryDirectory() as temp:
+            app = create_app({"DB_PATH":str(Path(temp)/"test.db")})
+            async with TestServer(app, host="127.0.0.1") as server:
+                await verify(str(server.make_url("/")), args.clients, args.balls)
 
 
 if __name__ == "__main__":
