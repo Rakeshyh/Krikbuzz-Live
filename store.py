@@ -186,9 +186,9 @@ class Store:
         if live:
             self.event("summary", payload=item)
 
-    def commentary(self, seq, line):
+    def commentary(self, seq, line, source="model"):
         with self.tx():
-            self.sql("""UPDATE balls SET payload=json_set(payload,'$.commentary',?,'$.source','model')
-                        WHERE match='demo' AND seq=?""", (line, seq))
-            self.event("commentary", seq, dict(seq=seq, commentary=line, source="model"))
+            self.sql("""UPDATE balls SET payload=json_set(payload,'$.commentary',?,'$.source',?)
+                        WHERE match='demo' AND seq=?""", (line, source, seq))
+            self.event("commentary", seq, dict(seq=seq, commentary=line, source=source))
 

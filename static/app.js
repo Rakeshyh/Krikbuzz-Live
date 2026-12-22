@@ -114,7 +114,7 @@ function renderFeed(){
  const filter=$('filter').value;
  const filtered=balls.filter(b=>filter==='all'||(filter==='wickets'?b.wicket:['4','6'].includes(b.outcome))).reverse();
  $('balls').innerHTML=filtered.slice(0,shown).map((b,i)=>(i>0 && filtered[i-1].innings!==b.innings?'<h3 class="inningsDivider">'+esc(b.team)+' innings</h3>':'')+'<article class="ballrow"><small>'+b.ball+'</small>'+chip(b.outcome)+
- '<div><h3>'+esc(b.bowler)+' to '+esc(b.batter)+(b.source==='model'?'<span class="tag">✦ AI</span>':'')+'</h3><p>'+esc(b.commentary)+'</p></div></article>').join('')||empty('No matching deliveries in the current feed.');
+ '<div><h3>'+esc(b.bowler)+' to '+esc(b.batter)+(b.source==='model'?'<span class="tag">✦ AI</span>':b.source==='model_cache'?'<span class="tag">AI template</span>':'')+'</h3><p>'+esc(b.commentary)+'</p></div></article>').join('')||empty('No matching deliveries in the current feed.');
  $('earlier').hidden=filtered.length<=shown;
 }
 function renderCard(){
@@ -230,7 +230,7 @@ function receive(data){
    ai=data.ai||ai;ready=true;tries=0;status('Live');render();myPicks();break;
   case 'commentary':{
    const b=balls.find(x=>x.seq===data.seq);
-   if(b){b.commentary=data.commentary;b.source='model';ai='connected';render();cache()}
+   if(b){b.commentary=data.commentary;b.source=data.source||'model';if(b.source==='model')ai='connected';render();cache()}
    break;
   }
   case 'summary':
