@@ -106,9 +106,10 @@ class Service:
         return ball
 
     async def enhance(self, ball):
-        line = await self.ai.commentary(ball)
+        cached = self.ai.cached_commentary(ball)
+        line = cached or await self.ai.commentary(ball)
         if line:
-            self.store.commentary(ball["seq"], line)
+            self.store.commentary(ball["seq"], line, "model_cache" if cached else "model")
             self.hub.notify()
 
     async def recap(self, state):
@@ -131,7 +132,7 @@ class Service:
     async def lifecycle(self, app):
         await self.setup_admin()
         async with ClientSession() as session:
-            self.ai = Intelligence(session, self.config)
+            self.ai = Intelligence(session, self.config, self.store)
             if self.hub.redis:
                 self.hub.spawn(self.hub.listen())
             self.hub.spawn(self.hub.catchup())
