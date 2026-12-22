@@ -21,6 +21,7 @@ from store import Error, Store, dump
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 SERVICE = web.AppKey("service", object)
+DATA = web.RequestKey("data", dict)
 routes = web.RouteTableDef()
 
 
@@ -150,13 +151,13 @@ async def middleware(request, handler):
             raise Error(404, "Match not found.")
         if request.method == "POST":
             if request.path.endswith("/simulate"):
-                request["data"] = {}
+                request[DATA] = {}
             else:
                 try:
                     data = await request.json()
                     if not isinstance(data, dict):
                         raise ValueError()
-                    request["data"] = data
+                    request[DATA] = data
                 except (ValueError, UnicodeError, web.HTTPBadRequest):
                     raise Error(400, "Expected a JSON object.")
         resp = await handler(request)
@@ -185,7 +186,7 @@ async def auth(request):
     srv = request.app[SERVICE]
     srv.throttle(("auth", request.remote), 60, 60)
     store = srv.store
-    data = request["data"]
+    data = request[DATA]
     email = field(data, "email", 254).lower()
     password = data.get("password")
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or not isinstance(password, str) or not 8 <= len(password) <= 128:
@@ -291,7 +292,7 @@ async def ws(request):
 @routes.post("/api/matches/{id}/predictions")
 async def predict(request):
     srv = request.app[SERVICE]
-    return json(srv.store.predict(srv.user(request)["id"], request["data"]))
+    return json(srv.store.predict(srv.user(request)["id"], request[DATA]))
 
 
 @routes.get("/api/matches/{id}/predictions")
@@ -314,7 +315,7 @@ async def messages(request):
 async def chat(request):
     srv = request.app[SERVICE]
     user = srv.user(request)
-    text = field(request["data"], "text", 280)
+    text = field(request[DATA], "text", 280)
     srv.store.check_rate(user["id"])
     allowed = await srv.ai.moderate(text)
     if allowed is None:
@@ -330,7 +331,7 @@ async def chat(request):
 async def ask(request):
     srv = request.app[SERVICE]
     srv.throttle(("ask", request.remote), 30, 60)
-    question = field(request["data"], "question", 240)
+    question = field(request[DATA], "question", 240)
     state = srv.store.state()
     seq = state["seq"]
     last = srv.store.balls(seq-1, seq)[0] if seq else None
