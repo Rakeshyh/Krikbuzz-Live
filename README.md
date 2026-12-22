@@ -70,6 +70,7 @@ Use [.env.example](.env.example) as a template for Docker Compose. Native Python
 | --- | --- |
 | AI_MODEL, AI_KEY | Empty. Supply a model ID and provider key privately. Run verify_ai.py first |
 | AI_URL | Gemini OpenAI-compatible chat endpoint. Override with a trusted full completions URL for a different provider |
+| AI_PROFILE | Defaults to `gemini-free` for the built-in Gemini endpoint and `standard` for custom endpoints. Select `gemini-free` to limit a custom endpoint too |
 | AI_TIMEOUT | Four seconds for regular calls. Background innings recaps have a separate 12-second timeout |
 | ADMIN_EMAIL, ADMIN_PASSWORD | Empty. Set both for initial server-side provisioning. Password must have at least 12 characters |
 | DB_PATH | data/krikbuzz.db for native Python. The Docker deployment writes under /data/krikbuzz |
@@ -77,7 +78,13 @@ Use [.env.example](.env.example) as a template for Docker Compose. Native Python
 | REDIS_URL | Optional broker for two instances sharing one local volume |
 | HOST, PORT | Default to 0.0.0.0 and 8000. Use --host 127.0.0.1 for local-only work |
 
-See [the provider setup](DEPLOY.md) for secure PowerShell prompts, the local model option and the public test command. At the default cadence, an enabled model can receive approximately 34,560 commentary requests per day in addition to moderation, Q&A and recaps. Verify quota and costs before continuous operation.
+See [the provider setup](DEPLOY.md) for secure PowerShell prompts, the local model option and the public test command. The default Gemini profile caps this server at 12 requests per rolling minute and 440 per rolling day. Other clients using the same project still consume its quota. The `standard` profile can send about 34,560 commentary requests per day at this simulator speed.
+
+### Gemini free profile
+
+Set `AI_MODEL=gemini-3.1-flash-lite` and supply `AI_KEY` privately on the host. A free API tier and sufficient project quota must be checked separately. The app stores its usage counters in the match database. The caps are 60 commentary, 80 recap, 100 question and 200 moderation attempts per rolling 24 hours. Background work can use four requests per minute and one recap per 18 minutes. Failed requests count too.
+
+Each delivery gets an immediate verified local line. The first accepted model line for an outcome, innings and phase supplies a phrase choice for up to 24 hours. Repeated contexts reuse that selection, filling in the current players and totals. The feed distinguishes fresh model output (`model`), AI templates (`model_cache`) and local lines (`local`). This trades a fresh model call on every ball for lower API usage. Missing quota leaves local commentary, recaps and supported scorecard answers in place. If a configured moderator cannot check a message, the API returns 503. Manual `verify_ai.py` calls are separate from the server budget.
 
 ## Verify
 
@@ -147,6 +154,7 @@ Error responses use an error string. Invalid fields return 400, expired or missi
 | 22 Dec 2026 | Image generation and visual review | Generated the stadium background. Checked the dashboard in a desktop browser and at three phone widths. Tested a refresh with the server stopped |
 | 22 Dec 2026 | Gemini API, local verification | The initial provider run passed five of six checks. The highlights request timed out. The follow-up change gives recaps 12 seconds and validates a fenced JSON response. A controlled delayed HTTP test passed. A post-fix live-provider result is not included in the test log |
 | 22 Dec 2026 | ChatGPT / Codex, review preparation | Prepared the architecture notes, generated disposable local review accounts, added role isolation tests and reran the local verification suite |
+| 22 Dec 2026 | ChatGPT / Codex, Gemini quota controls | Added persistent request limits and reusable wording, with tests covering current-ball facts, restarts, moderation and replay |
 
 **Runtime use.** The configured model receives delivery facts, submitted questions or moderated chat text according to the task. Local code computes the statistics and validates model output. The provider cannot write the database directly. No API key is needed for the deterministic test suite. The [architecture document](ARCHITECTURE.md) describes exactly which data is used and what happens when a call fails.
 
