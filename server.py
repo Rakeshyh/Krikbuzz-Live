@@ -286,7 +286,7 @@ async def ws(request):
     since = cursor(request, None)
     if since is not None and since > srv.store.state()["seq"]:
         raise Error(400, "Cursor ahead of the match.")
-    return await srv.hub.connect(request, since)
+    return await srv.hub.connect(request, since, srv.ai)
 
 
 @routes.post("/api/matches/{id}/predictions")

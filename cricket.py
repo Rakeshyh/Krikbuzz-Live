@@ -41,7 +41,7 @@ def new_card(batting, bowling):
                 batters=[dict(name=name, runs=0, balls=0, fours=0, sixes=0, out=False)
                          for name in TEAMS[batting]],
                 bowlers=[dict(name=TEAMS[bowling][i], runs=0, legal=0, wickets=0)
-                         for i in (8, 9, 7, 10, 6)])
+                         for i in (8, 9, 7, 10, 5 if bowling == "Australia" else 6)])
 
 
 def new_match(game=1, seq=0):

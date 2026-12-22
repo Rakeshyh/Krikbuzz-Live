@@ -1,4 +1,4 @@
-const CACHE='krikbuzz-v1';
+const CACHE='krikbuzz-v2';
 const ASSETS=['/','/app.css','/app.js','/ground.webp','/india.svg','/australia.svg','/logo.svg',
  '/Inter_400Regular.ttf','/Inter_700Bold.ttf','/manifest.webmanifest','/icon-192.png','/icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));

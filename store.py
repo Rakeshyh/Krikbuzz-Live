@@ -92,7 +92,7 @@ class Store:
             "SELECT payload FROM balls WHERE match='demo' AND seq>? AND seq<=? ORDER BY seq LIMIT ?",
             (since, until, limit))]
 
-    def recent(self, game, limit=80):
+    def recent(self, game, limit=360):
         return [json.loads(r[0]) for r in self.sql(
             "SELECT payload FROM balls WHERE match='demo' AND game=? ORDER BY seq DESC LIMIT ?", (game, limit))][::-1]
 

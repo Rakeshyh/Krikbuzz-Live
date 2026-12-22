@@ -95,7 +95,7 @@ class Hub:
             await asyncio.sleep(.25)
             self.drain()
 
-    async def connect(self, request, since):
+    async def connect(self, request, since, ai):
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=2048, compress=False)
         await ws.prepare(request)
         queue = asyncio.Queue(256)
@@ -118,7 +118,7 @@ class Hub:
                     await asyncio.sleep(0)
                 if details:
                     await ws.send_str(dump(initial))
-                    await ws.send_str(dump(dict(type="sync", chat=self.store.messages(),
+                    await ws.send_str(dump(dict(type="sync", ai=ai.last, chat=self.store.messages(),
                                                 leaderboard=self.store.leaderboard())))
                 while True:
                     kind, seq, wire = await queue.get()

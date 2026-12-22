@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    numInstances: 1
+    disk:
+      name: score
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /data/krikbuzz/score.db
+      - key: AI_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false

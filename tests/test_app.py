@@ -194,3 +194,46 @@ class Contract(AioHTTPTestCase):
         self.assertEqual((await self.client.get("/api/matches/other/balls")).status, 404)
         await ws.close()
 
+
+
+class ReplicaRecovery(unittest.IsolatedAsyncioTestCase):
+    async def test_two_hubs_catch_up_without_broker(self):
+        from aiohttp import ClientSession
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dict(DB_PATH=os.path.join(tmp,"shared.db"), SEED="0", SIMULATOR="0")
+            async with TestServer(create_app(cfg)) as first, TestServer(create_app(cfg)) as second:
+                async with ClientSession() as http:
+                    path = "/ws?matchId=demo&since=0&details=1"
+                    async with http.ws_connect(first.make_url(path)) as a, http.ws_connect(second.make_url(path)) as b:
+                        for ws in (a,b):
+                            self.assertEqual((await ws.receive_json())["type"],"state")
+                            self.assertEqual((await ws.receive_json())["type"],"sync")
+                        first.app[SERVICE].advance("4")
+                        for ws in (a,b):
+                            msg = await asyncio.wait_for(ws.receive_json(), 1)
+                            self.assertEqual((msg["seq"],msg["total"]), (1,4))
+                            self.assertEqual((await ws.receive_json())["match"]["seq"],1)
+                        second.app[SERVICE].advance("6")
+                        for ws in (a,b):
+                            msg = await asyncio.wait_for(ws.receive_json(), 1)
+                            self.assertEqual((msg["seq"],msg["total"]), (2,10))
+
+
+class Grounding(unittest.IsolatedAsyncioTestCase):
+    async def test_unavailable_data_never_becomes_match_total(self):
+        from intelligence import Intelligence
+        ai = Intelligence(None,{})
+        s = cricket.new_match()
+        b = cricket.apply(s,"6",1)
+        for q in ("What is the score of Virat Kohli?", "What was the score in 2011?",
+                  "Which captain hit the most runs?", "What is India's score?", "Who won this match?"):
+            self.assertEqual((await ai.ask(q,s,b))[0], REFUSAL)
+        self.assertIn("6/0", (await ai.ask("What is Australia's score?",s,b))[0])
+
+    async def test_model_timeout_and_unsafe_text_fail_closed(self):
+        from intelligence import Intelligence
+        ai = Intelligence(None,{"AI_MODEL":"test","AI_URL":"http://localhost"})
+        ai.complete = AsyncMock(return_value="")
+        self.assertIsNone(await ai.moderate("Nice shot"))
+        self.assertFalse(await ai.moderate("Go die"))
+        self.assertFalse(await ai.moderate("f.u.c.k you"))

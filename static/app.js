@@ -26,7 +26,6 @@ function icon(name,size=19){
 }
 all('[data-i]').forEach(el=>el.outerHTML=icon(el.dataset.i,el.closest('h2')?23:el.dataset.i==='down'?15:el.dataset.i==='bell'?22:19));
 
-const base='/api/matches/demo';
 function read(key, fallback, storage=localStorage) {
  try{return JSON.parse(storage.getItem(key))??fallback}catch{return fallback}
 }
@@ -74,7 +73,7 @@ function status(value){
  $('status').textContent=value;
  $('status').className='live'+(linked?'':' wait');
  $('notice').hidden=linked||!match;
- if(!linked && match)$('notice').innerHTML='Last score saved at '+timeText(lastTime)+'. Waiting for live updates. <button class="link" data-action="retry">Reconnect</button>';
+ if(!linked && match)$('notice').innerHTML='Last score saved at '+new Date(lastTime).toLocaleString('en-IN')+'. Waiting for live updates. <button class="link" data-action="retry">Reconnect</button>';
 }
 function renderScore(){
  const c=current();
@@ -114,7 +113,7 @@ function renderPlayers(){
 function renderFeed(){
  const filter=$('filter').value;
  const filtered=balls.filter(b=>filter==='all'||(filter==='wickets'?b.wicket:['4','6'].includes(b.outcome))).reverse();
- $('balls').innerHTML=filtered.slice(0,shown).map(b=>'<article class="ballrow"><small>'+b.ball+'</small>'+chip(b.outcome)+
+ $('balls').innerHTML=filtered.slice(0,shown).map((b,i)=>(i>0 && filtered[i-1].innings!==b.innings?'<h3 class="inningsDivider">'+esc(b.team)+' innings</h3>':'')+'<article class="ballrow"><small>'+b.ball+'</small>'+chip(b.outcome)+
  '<div><h3>'+esc(b.bowler)+' to '+esc(b.batter)+(b.source==='model'?'<span class="tag">✦ AI</span>':'')+'</h3><p>'+esc(b.commentary)+'</p></div></article>').join('')||empty('No matching deliveries in the current feed.');
  $('earlier').hidden=filtered.length<=shown;
 }
@@ -194,7 +193,7 @@ function changeTab(tab){
 }
 
 function cache(){
- save('kb-score',{match,window:windowPick,summaries,balls:balls.slice(-80),lastTime});
+ save('kb-score',{match,window:windowPick,summaries,balls:balls.slice(-360),lastTime});
 }
 function updateState(data){
  const prev=windowPick;
@@ -218,7 +217,7 @@ function receive(data){
    if(data.seq!==cursor+1){socket.close();return}
    cursor=data.seq;
    if(balls.at(-1)?.game!==data.game)balls=[];
-   balls.push(data);balls=balls.slice(-80);
+   balls.push(data);balls=balls.slice(-360);
    if(data.wicket && ready)notifyWicket(data);
    if(ready&&(data.overEnd||data.inningsEnd))myPicks();
    break;
@@ -228,7 +227,7 @@ function receive(data){
    break;
   case 'sync':
    chat=data.chat;board=data.leaderboard;renderBoard();renderChat();
-   ready=true;tries=0;status('Live');myPicks();break;
+   ai=data.ai||ai;ready=true;tries=0;status('Live');render();myPicks();break;
   case 'commentary':{
    const b=balls.find(x=>x.seq===data.seq);
    if(b){b.commentary=data.commentary;b.source='model';ai='connected';render();cache()}
@@ -250,10 +249,16 @@ function receive(data){
 function retry(){
  clearTimeout(reconnect);ready=false;
  status(navigator.onLine?'Reconnecting':'Offline');
- reconnect=setTimeout(()=>match&&tries<5?connect():bootstrap(),Math.min(10000,600*2**Math.min(tries++,5))+Math.random()*250);
+ reconnect=setTimeout(()=>match?connect():bootstrap(),Math.min(10000,600*2**Math.min(tries++,5))+Math.random()*250);
 }
 function connect(){
  const currentGen=++generation;
+ if(tries>=5 && tries%5===0){
+  // A replaced demo database may have reset to an earlier cursor.
+  api('matches').then(data=>{
+   if(currentGen===generation && data.matches[0].seq<cursor)bootstrap();
+  }).catch(()=>{});
+ }
  clearTimeout(reconnect);socket?.close();ready=false;
  const url=new URL('/ws',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
  url.search=new URLSearchParams({matchId:'demo',since:cursor,details:1});
@@ -391,5 +396,5 @@ if(cached){
  balls=cached.balls;cursor=cached.match.seq;lastTime=cached.lastTime;
  updateState(cached);status(navigator.onLine?'Connecting':'Offline');
 }
-bootstrap();
+if(cached)connect();else bootstrap();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

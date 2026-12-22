@@ -1,0 +1,33 @@
+# Two app instances on one Docker host. One simulator and a shared local volume.
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 10
+      timeout: 2s
+  web:
+    build:
+      context: .
+      args: {WITH_REDIS: "1"}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+  second:
+    build:
+      context: .
+      args: {WITH_REDIS: "1"}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      SIMULATOR: "0"
+      AI_URL: ${AI_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_KEY: ${AI_KEY:-}
+    depends_on:
+      web:
+        condition: service_healthy
+    ports: ["127.0.0.1:8001:8000"]
+    volumes: ["score:/data"]

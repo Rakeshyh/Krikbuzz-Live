@@ -1,0 +1,9 @@
+.git
+.gitignore
+.venv
+data
+*.db*
+*.sqlite*
+**/__pycache__
+.env*
+*.bundle
